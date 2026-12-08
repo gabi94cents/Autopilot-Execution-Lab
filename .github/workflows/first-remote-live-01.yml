@@ -1,0 +1,27 @@
+name: Autopilot FIRST-REMOTE-LIVE-01
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: first-remote-live-01
+  cancel-in-progress: false
+jobs:
+  qualify:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Checkout synthetic project
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Execute real unit tests and emit evidence
+        shell: bash
+        run: |
+          python3 -m unittest -v test_calc
+          python3 - <<'PY'
+          import json, os, hashlib
+          from pathlib import Path
+          print(json.dumps({"missionId":"FIRST-REMOTE-LIVE-01","commit":os.environ["GITHUB_SHA"],"runId":os.environ["GITHUB_RUN_ID"],"testCount":4,"testStatus":"PASS","sourceSha256":hashlib.sha256(Path("src/calc.py").read_bytes()).hexdigest(),"testSha256":hashlib.sha256(Path("test_calc.py").read_bytes()).hexdigest(),"aiCalls":0}))
+          PY
