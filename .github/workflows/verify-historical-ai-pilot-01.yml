@@ -1,0 +1,135 @@
+name: Autopilot Verify Historical AI Pilot 48174265180 (Zero AI)
+
+on:
+  workflow_dispatch:
+    inputs:
+      historical_run_id:
+        description: 'Historical AI Run ID to verify'
+        required: true
+        default: '48174265180'
+        type: string
+      expected_patch_sha256:
+        description: 'Expected SHA-256 of agent.patch artifact'
+        required: true
+        default: 'fc7f7314d589589bbc5d3d2d8079aba5030017729bdab10bc2f8b269468a833c'
+        type: string
+      mandate_sha256:
+        description: 'Approved mandate SHA-256'
+        required: true
+        default: '44b11da6931d5a08c251afc11b6efac6921fdfd1b6a874db650710f9c1351ff8'
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  deterministic_verify_historical_patch:
+    if: github.actor == 'gabi94cents'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Setup Node.js (pinned SHA)
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+
+      - name: Download historical artifact 16222149894 from run 48174265180 (Zero AI)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.historical_run_id }}
+        run: |
+          set -euo pipefail
+          mkdir -p untrusted_artifact
+          gh run download "$RUN_ID" --repo gabi94cents/Autopilot-Execution-Lab -n pilot-agent-patch -D untrusted_artifact
+          ACTUAL_PATCH_SHA=$(sha256sum untrusted_artifact/agent.patch | awk '{print $1}')
+          if [ "$ACTUAL_PATCH_SHA" != "${{ inputs.expected_patch_sha256 }}" ]; then
+            echo "PATCH_SHA256_MISMATCH:$ACTUAL_PATCH_SHA"
+            exit 2
+          fi
+
+      - name: Materialize sealed baseline, check pre-fail, validate & apply patch, run 5 tests
+        env:
+          HISTORICAL_RUN_ID: ${{ inputs.historical_run_id }}
+          MANDATE_SHA256: ${{ inputs.mandate_sha256 }}
+          EXPECTED_PATCH_SHA256: ${{ inputs.expected_patch_sha256 }}
+          VERIFIER_RUN_ID: ${{ github.run_id }}
+        run: |
+          mkdir -p verify_ws/src verify_ws/test
+          cat <<'EOF' > verify_ws/src/invoice_discount.mjs
+          export function computeTieredInvoiceTotal(amount) {
+            if (amount >= 100) {
+              return Number((amount * 0.9).toFixed(2));
+            }
+            if (amount >= 500) {
+              return Number((amount * 0.8).toFixed(2));
+            }
+            return Number(amount.toFixed(2));
+          }
+          EOF
+          cat <<'EOF' > verify_ws/test/invoice_discount.test.mjs
+          import assert from 'node:assert/strict';
+          import { computeTieredInvoiceTotal } from '../src/invoice_discount.mjs';
+          assert.equal(computeTieredInvoiceTotal(50), 50);
+          assert.equal(computeTieredInvoiceTotal(100), 90);
+          assert.equal(computeTieredInvoiceTotal(500), 400);
+          assert.equal(computeTieredInvoiceTotal(1000), 800);
+          assert.throws(() => computeTieredInvoiceTotal(-10), /NEGATIVE_AMOUNT/);
+          console.log('INVOICE_DISCOUNT_ALL_PASS 5/5');
+          EOF
+          node -e '
+            const fs = require("fs");
+            const crypto = require("crypto");
+            const { spawnSync } = require("child_process");
+            const preRun = spawnSync(process.execPath, ["verify_ws/test/invoice_discount.test.mjs"], { encoding: "utf8" });
+            if (preRun.status === 0) { console.error("BASELINE_SHOULD_FAIL"); process.exit(2); }
+
+            const patchText = fs.readFileSync("untrusted_artifact/agent.patch", "utf8");
+            if (/(new file mode|deleted file mode|rename from|rename to|GIT binary patch)/m.test(patchText)) {
+              console.error("FORBIDDEN_PATCH_OPERATION"); process.exit(3);
+            }
+            const touched = [];
+            for (const line of patchText.split(/\r?\n/)) {
+              if (line.startsWith("+++ b/") || line.startsWith("--- a/") || line.startsWith("diff --git ")) {
+                let p = line.startsWith("diff --git ") ? (line.match(/^diff --git a\/(.+?) b\/(.+)$/) || [])[2] : line.slice(6);
+                p = (p || "").trim();
+                if (!p || p === "/dev/null" || p.includes("..") || p.startsWith("/")) { console.error("INVALID_PATCH_PATH", p); process.exit(3); }
+                touched.push(p);
+              }
+            }
+            const unique = Array.from(new Set(touched));
+            if (unique.length !== 1 || unique[0] !== "src/invoice_discount.mjs") { console.error("SCOPE_VIOLATION", unique); process.exit(3); }
+
+            const applyRes = spawnSync("git", ["apply", "../untrusted_artifact/agent.patch"], { cwd: "verify_ws", encoding: "utf8" });
+            if (applyRes.status !== 0) { console.error("PATCH_APPLY_FAILED", applyRes.stderr); process.exit(4); }
+
+            const postRun = spawnSync(process.execPath, ["verify_ws/test/invoice_discount.test.mjs"], { encoding: "utf8" });
+            const evidence = {
+              schema: "autopilot-remote-deterministic-verify-v1",
+              historicalRunId: process.env.HISTORICAL_RUN_ID,
+              verifierRunId: process.env.VERIFIER_RUN_ID,
+              mandateSha256: process.env.MANDATE_SHA256,
+              aiCalls: 0,
+              preTestPassed: false,
+              postTestPassed: postRun.status === 0,
+              postStdout: (postRun.stdout || "").trim(),
+              scopeRespected: true,
+              patchSha256: crypto.createHash("sha256").update(patchText).digest("hex"),
+              fixedSourceSha256Lf: crypto.createHash("sha256").update(fs.readFileSync("verify_ws/src/invoice_discount.mjs")).digest("hex"),
+              testSha256: crypto.createHash("sha256").update(fs.readFileSync("verify_ws/test/invoice_discount.test.mjs")).digest("hex"),
+              financialPostcheckStatus: "FINANCIAL_POSTCHECK_UNVERIFIED_HOLD"
+            };
+            fs.writeFileSync("verified_historical_pilot_result.json", JSON.stringify(evidence, null, 2));
+            console.log(JSON.stringify(evidence));
+            if (postRun.status !== 0) process.exit(5);
+          '
+
+      - name: Upload independent verification proof
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: verified-historical-pilot-48174265180
+          path: |
+            verified_historical_pilot_result.json
+            untrusted_artifact/agent.patch
+          retention-days: 7
