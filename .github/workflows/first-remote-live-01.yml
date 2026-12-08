@@ -1,10 +1,10 @@
-name: Autopilot FIRST-REMOTE-LIVE-01
+name: Autopilot FIRST-REMOTE-LIVE-02
 on:
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: first-remote-live-01
+  group: first-remote-live-02
   cancel-in-progress: false
 jobs:
   qualify:
@@ -12,16 +12,46 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: Checkout synthetic project
-        uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Execute real unit tests and emit evidence
+      - name: Materialize synthetic fixtures and run real tests
         shell: bash
         run: |
-          python3 -m unittest -v test_calc
+          set -euo pipefail
+          mkdir -p src
+          cat > src/calc.py <<'PY'
+          def add(a, b):
+              return a + b
+          
+          def divide(a, b):
+              if b == 0:
+                  raise ValueError('zero divisor')
+              return a / b
+          PY
+          cat > test_calc.py <<'PY'
+          import unittest
+          from src.calc import add, divide
+          
+          class CalcTest(unittest.TestCase):
+              def test_add(self):
+                  self.assertEqual(add(2, 3), 5)
+              def test_negative(self):
+                  self.assertEqual(add(-2, 3), 1)
+              def test_divide(self):
+                  self.assertEqual(divide(10, 2), 5)
+              def test_zero(self):
+                  with self.assertRaises(ValueError):
+                      divide(1, 0)
+          
+          if __name__ == '__main__':
+              unittest.main()
+          PY
           python3 - <<'PY'
-          import json, os, hashlib
+          import unittest, json, os, hashlib
           from pathlib import Path
-          print(json.dumps({"missionId":"FIRST-REMOTE-LIVE-01","commit":os.environ["GITHUB_SHA"],"runId":os.environ["GITHUB_RUN_ID"],"testCount":4,"testStatus":"PASS","sourceSha256":hashlib.sha256(Path("src/calc.py").read_bytes()).hexdigest(),"testSha256":hashlib.sha256(Path("test_calc.py").read_bytes()).hexdigest(),"aiCalls":0}))
+          suite = unittest.defaultTestLoader.loadTestsFromName("test_calc")
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          passed = result.testsRun - len(result.failures) - len(result.errors) - len(result.skipped) - len(result.expectedFailures) - len(result.unexpectedSuccesses)
+          ok = result.wasSuccessful() and result.testsRun == 4 and passed == 4
+          evidence = {"missionId":"FIRST-REMOTE-LIVE-02","commit":os.environ["GITHUB_SHA"],"runId":os.environ["GITHUB_RUN_ID"],"runAttempt":os.environ["GITHUB_RUN_ATTEMPT"],"testCount":result.testsRun,"passed":passed,"failures":len(result.failures),"errors":len(result.errors),"skipped":len(result.skipped),"testStatus":"PASS" if ok else "FAIL","sourceSha256":hashlib.sha256(Path("src/calc.py").read_bytes()).hexdigest(),"testSha256":hashlib.sha256(Path("test_calc.py").read_bytes()).hexdigest(),"aiCalls":0,"checkoutPerformed":False}
+          print(json.dumps(evidence), flush=True)
+          raise SystemExit(0 if ok else 1)
           PY
