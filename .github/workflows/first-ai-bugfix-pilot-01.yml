@@ -1,0 +1,191 @@
+name: Autopilot FIRST-AI-BUGFIX-PILOT-01 (OpenCode Free 2-Job)
+
+on:
+  workflow_dispatch:
+    inputs:
+      mission_id:
+        description: 'Mission ID'
+        required: true
+        default: 'FIRST-AI-BUGFIX-PILOT-01'
+        type: string
+      mandate_sha256:
+        description: 'Sealed SHA-256 of mandate_first_ai_pilot.json'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  opencode_ai_agent:
+    if: github.actor == 'gabi94cents'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Setup Node.js (pinned SHA)
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+
+      - name: Verify zero paid provider keys in environment
+        run: |
+          for v in OPENAI_API_KEY ANTHROPIC_API_KEY GEMINI_API_KEY GOOGLE_API_KEY CODEX_API_KEY; do
+            if [ -n "${!v:-}" ]; then
+              echo "FORBIDDEN_PAID_KEY_PRESENT:$v"
+              exit 2
+            fi
+          done
+
+      - name: Install pinned OpenCode CLI 2.2.6
+        run: npm install -g @opencode/cli@2.2.6 && opencode --version
+
+      - name: Materialize isolated fictitious source only (no tests, no verifier, no active projects)
+        run: |
+          mkdir -p sandbox_ai/src
+          cd sandbox_ai
+          git init -q
+          git config user.email "autopilot@fictif.local"
+          git config user.name "Autopilot Fictif"
+          cat <<'EOF' > src/invoice_discount.mjs
+          export function computeTieredInvoiceTotal(amount) {
+            if (amount >= 100) {
+              return Number((amount * 0.9).toFixed(2));
+            }
+            if (amount >= 500) {
+              return Number((amount * 0.8).toFixed(2));
+            }
+            return Number(amount.toFixed(2));
+          }
+          EOF
+          git add src/invoice_discount.mjs
+          git commit -q -m "baseline defective source"
+
+      - name: Configure ephemeral OpenCode locking ONLY opencode/deepseek-v4.1-flash-free
+        run: |
+          mkdir -p "$HOME/.config/opencode"
+          cat <<'EOF' > "$HOME/.config/opencode/opencode.json"
+          {
+            "$schema": "https://opencode.ai/config.json",
+            "model": "opencode/deepseek-v4.1-flash-free",
+            "small_model": "opencode/deepseek-v4.1-flash-free",
+            "disabled_providers": ["anthropic", "openai", "google", "azure", "bedrock", "vertex"]
+          }
+          EOF
+
+      - name: Run bounded OpenCode AI agent to fix src/invoice_discount.mjs
+        working-directory: sandbox_ai
+        run: |
+          opencode run --model opencode/deepseek-v4.1-flash-free "Fix computeTieredInvoiceTotal in src/invoice_discount.mjs so amount >= 500 returns 20% discount (amount * 0.8), amount >= 100 returns 10% discount (amount * 0.9), amount < 100 returns 0% discount, and amount < 0 throws new Error('NEGATIVE_AMOUNT'). Modify ONLY src/invoice_discount.mjs." | tee ../opencode_run.log
+          git diff src/invoice_discount.mjs > ../agent.patch
+          test -s ../agent.patch || (echo "EMPTY_AGENT_PATCH" && exit 3)
+          sha256sum ../agent.patch ../opencode_run.log > ../agent_hashes.txt
+
+      - name: Upload untrusted agent patch artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pilot-agent-patch
+          path: |
+            agent.patch
+            opencode_run.log
+            agent_hashes.txt
+          retention-days: 7
+
+  independent_verifier:
+    needs: opencode_ai_agent
+    if: github.actor == 'gabi94cents'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Setup Node.js (pinned SHA)
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+
+      - name: Download untrusted patch artifact from Job 1
+        uses: actions/download-artifact@d3f86a106a0bac65b974a62896c90dbdf5c8093
+        with:
+          name: pilot-agent-patch
+          path: untrusted_artifact
+
+      - name: Materialize sealed baseline sources & independent verifier tests, verify pre-fail and post-fix
+        env:
+          MISSION_ID: ${{ inputs.mission_id }}
+          MANDATE_SHA256: ${{ inputs.mandate_sha256 }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          mkdir -p verify_ws/src verify_ws/test
+          cat <<'EOF' > verify_ws/src/invoice_discount.mjs
+          export function computeTieredInvoiceTotal(amount) {
+            if (amount >= 100) {
+              return Number((amount * 0.9).toFixed(2));
+            }
+            if (amount >= 500) {
+              return Number((amount * 0.8).toFixed(2));
+            }
+            return Number(amount.toFixed(2));
+          }
+          EOF
+          cat <<'EOF' > verify_ws/test/invoice_discount.test.mjs
+          import assert from 'node:assert/strict';
+          import { computeTieredInvoiceTotal } from '../src/invoice_discount.mjs';
+          assert.equal(computeTieredInvoiceTotal(50), 50);
+          assert.equal(computeTieredInvoiceTotal(100), 90);
+          assert.equal(computeTieredInvoiceTotal(500), 400);
+          assert.equal(computeTieredInvoiceTotal(1000), 800);
+          assert.throws(() => computeTieredInvoiceTotal(-10), /NEGATIVE_AMOUNT/);
+          console.log('INVOICE_DISCOUNT_ALL_PASS 5/5');
+          EOF
+          node -e '
+            const fs = require("fs");
+            const crypto = require("crypto");
+            const { spawnSync } = require("child_process");
+            const preRun = spawnSync(process.execPath, ["verify_ws/test/invoice_discount.test.mjs"], { encoding: "utf8" });
+            if (preRun.status === 0) { console.error("BASELINE_SHOULD_FAIL"); process.exit(2); }
+
+            const patchText = fs.readFileSync("untrusted_artifact/agent.patch", "utf8");
+            const touched = [];
+            for (const line of patchText.split(/\r?\n/)) {
+              if (line.startsWith("+++ b/") || line.startsWith("--- a/")) {
+                const p = line.slice(6).trim();
+                if (p !== "/dev/null") touched.push(p);
+              }
+            }
+            const unique = Array.from(new Set(touched));
+            if (unique.length !== 1 || unique[0] !== "src/invoice_discount.mjs") {
+              console.error("SCOPE_VIOLATION", unique);
+              process.exit(3);
+            }
+            const applyRes = spawnSync("git", ["apply", "--directory=verify_ws", "../untrusted_artifact/agent.patch"], { cwd: "verify_ws", encoding: "utf8" });
+            if (applyRes.status !== 0) { console.error("PATCH_APPLY_FAILED", applyRes.stderr); process.exit(4); }
+
+            const postRun = spawnSync(process.execPath, ["verify_ws/test/invoice_discount.test.mjs"], { encoding: "utf8" });
+            const evidence = {
+              schema: "autopilot-first-ai-pilot-result-v1",
+              missionId: process.env.MISSION_ID,
+              runId: process.env.RUN_ID,
+              mandateSha256: process.env.MANDATE_SHA256,
+              model: "opencode/deepseek-v4.1-flash-free",
+              preTestPassed: false,
+              postTestPassed: postRun.status === 0,
+              postStdout: (postRun.stdout || "").trim(),
+              scopeRespected: true,
+              patchSha256: crypto.createHash("sha256").update(patchText).digest("hex"),
+              fixedSourceSha256: crypto.createHash("sha256").update(fs.readFileSync("verify_ws/src/invoice_discount.mjs")).digest("hex"),
+              testSha256: crypto.createHash("sha256").update(fs.readFileSync("verify_ws/test/invoice_discount.test.mjs")).digest("hex"),
+              opencodeCostUsd: 0,
+              githubNetCostUsd: 0
+            };
+            fs.writeFileSync("pilot_verified_result.json", JSON.stringify(evidence, null, 2));
+            console.log(JSON.stringify(evidence));
+            if (postRun.status !== 0) process.exit(5);
+          '
+
+      - name: Upload verified pilot report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pilot-verified-result
+          path: |
+            pilot_verified_result.json
+            untrusted_artifact/agent.patch
+          retention-days: 7
