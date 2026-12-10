@@ -1,0 +1,54 @@
+name: Autopilot mobile bootstrap
+'run-name': Autopilot mobile APPROVAL-03 (bootstrap)
+'on':
+  workflow_dispatch:
+    inputs:
+      mandate_b64:
+        description: Mandat fictif signe, Base64 sur une ligne
+        required: true
+        type: string
+      signature_b64:
+        description: Signature du mandat, jamais la cle, Base64 sur une ligne
+        required: true
+        type: string
+permissions: {}
+jobs:
+  bootstrap:
+    if: github.repository_id == '1488954687' && github.ref == 'refs/heads/mobile-approval-v1' && github.run_attempt == '1' && github.actor_id == '328353781'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    environment: mobile-approval-bootstrap
+    permissions: {}
+    env:
+      APPROVAL_ENABLED: ${{ vars.APPROVAL_ENABLED }}
+      APPROVAL_LOCKED_SHA: ${{ vars.APPROVAL_LOCKED_SHA }}
+      APPROVAL_ALLOWED_MANDATE_SHA256: ${{ vars.APPROVAL_ALLOWED_MANDATE_SHA256 }}
+      APPROVAL_WORKFLOW_ID: ${{ vars.APPROVAL_WORKFLOW_ID }}
+      APPROVAL_BOT_USER_ID: ${{ vars.APPROVAL_BOT_USER_ID }}
+      APPROVAL_ENVIRONMENT_ID: ${{ vars.APPROVAL_ENVIRONMENT_ID }}
+      APPROVAL_WORKER_SHA256: ${{ vars.APPROVAL_WORKER_SHA256 }}
+      APPROVAL_LEDGER_GENESIS: ${{ vars.APPROVAL_LEDGER_GENESIS }}
+      APPROVAL_OWNER_ED25519_PUB: ${{ vars.APPROVAL_OWNER_ED25519_PUB }}
+      APPROVAL_ENV_POLICY_CONFIRMED: ${{ vars.APPROVAL_ENV_POLICY_CONFIRMED }}
+    steps:
+      - name: Load only pinned public candidate files
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$APPROVAL_ENABLED" = true
+          test "$APPROVAL_ENV_POLICY_CONFIRMED" = true
+          test "$GITHUB_SHA" = "$APPROVAL_LOCKED_SHA"
+          [[ "$GITHUB_SHA" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]
+          dir="$RUNNER_TEMP/autopilot-approval"
+          mkdir -m 700 "$dir"
+          for f in protocol.py entry.py MANDAT_MOBILE_LAB_FIXTURE_02.json; do
+            curl --proto '=https' --fail --silent --show-error --max-time 10 \
+              "https://raw.githubusercontent.com/gabi94cents/Autopilot-Execution-Lab/$GITHUB_SHA/approval/$f" -o "$dir/$f"
+          done
+      - name: Dispatch only the fixed signed fixture as the lab app
+        shell: bash
+        env:
+          APPROVAL_APP_ID: ${{ vars.APPROVAL_APP_ID }}
+          APPROVAL_INSTALLATION_ID: ${{ vars.APPROVAL_INSTALLATION_ID }}
+          AUTOPILOT_APP_PRIVATE_KEY: ${{ secrets.AUTOPILOT_APP_PRIVATE_KEY }}
+        run: python "$RUNNER_TEMP/autopilot-approval/entry.py" bootstrap

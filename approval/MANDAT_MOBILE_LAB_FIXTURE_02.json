@@ -1,0 +1,57 @@
+{
+  "schema": "autopilot-lab-mobile-mandate-v1",
+  "status": "FIXTURE_NON_ACTIVABLE",
+  "missionId": "7beeb229-63ba-4ec3-9457-2143a002de2e",
+  "nonce": "d86438a7-a336-4975-8a11-cad58b377b40",
+  "repository": {
+    "fullName": "gabi94cents/Autopilot-Execution-Lab",
+    "id": 1488954687,
+    "visibility": "public"
+  },
+  "execution": {
+    "workflowPath": ".github/workflows/mobile-approval-deterministic-01.yml",
+    "workflowId": null,
+    "workflowRevision": null,
+    "environmentName": "mobile-approval-lab",
+    "environmentId": null,
+    "runner": "ubuntu-latest",
+    "ref": "refs/heads/main",
+    "workerId": "DETERMINISTIC_SUM_CENTS_V1",
+    "controllerRevision": null,
+    "workerSha256": null
+  },
+  "approval": {
+    "provider": "GITHUB_ENVIRONMENT_REVIEW",
+    "approverUserId": 328353781,
+    "approverLogin": "gabi94cents",
+    "initiatorBotUserId": null,
+    "preventSelfReview": true,
+    "adminBypassAllowed": false,
+    "issuedAtUtc": null,
+    "expiresAtUtc": null,
+    "maxTtlSeconds": 900,
+    "maxRuns": 1,
+    "attempt": 1
+  },
+  "limits": {
+    "maxBudgetEur": 0,
+    "maxAiCalls": 0,
+    "model": null,
+    "fallbackAllowed": false,
+    "allowMerge": false,
+    "allowShellInput": false,
+    "allowProjectWrites": false
+  },
+  "test": {
+    "fixtureId": "sum-cents-v1",
+    "amountsCents": [
+      120000,
+      3450
+    ],
+    "expectedCents": 123450
+  },
+  "holds": {
+    "financial": "FINANCIAL_POSTCHECK_UNVERIFIED_HOLD",
+    "dispatch": "HOLD_REMOTE_AUTOMATIC_DISPATCH"
+  }
+}
