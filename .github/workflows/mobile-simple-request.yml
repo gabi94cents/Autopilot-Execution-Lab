@@ -1,0 +1,44 @@
+name: Mobile lab - request one test
+'on': workflow_dispatch
+permissions: {}
+jobs:
+  reserve:
+    if: vars.MOBILE_SIMPLE_ENABLED == 'true' && vars.MOBILE_SIMPLE_ACCESS_CHECKED == 'true' && github.repository_id == '1488954687' && github.ref == 'refs/heads/mobile-simple-v1' && github.sha == vars.MOBILE_SIMPLE_PIN && github.run_attempt == '1' && github.actor_id == '328353781'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: write
+    env:
+      PIN: ${{ vars.MOBILE_SIMPLE_PIN }}
+      EXPIRES: ${{ vars.MOBILE_SIMPLE_EXPIRES }}
+      TOKEN: ${{ github.token }}
+    steps:
+      - name: reserve
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_SHA" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]
+          test "$GITHUB_SHA" = "$PIN"
+          curl --proto '=https' --fail --silent --show-error --max-time 10 "https://raw.githubusercontent.com/gabi94cents/Autopilot-Execution-Lab/$PIN/mobile-simple/pilot.py" -o "$RUNNER_TEMP/lab-pilot.py"
+          python "$RUNNER_TEMP/lab-pilot.py" reserve
+
+  dispatch:
+    needs: reserve
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      actions: write
+    env:
+      PIN: ${{ vars.MOBILE_SIMPLE_PIN }}
+      EXPIRES: ${{ vars.MOBILE_SIMPLE_EXPIRES }}
+      TOKEN: ${{ github.token }}
+    steps:
+      - name: dispatch
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_SHA" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]
+          test "$GITHUB_SHA" = "$PIN"
+          curl --proto '=https' --fail --silent --show-error --max-time 10 "https://raw.githubusercontent.com/gabi94cents/Autopilot-Execution-Lab/$PIN/mobile-simple/pilot.py" -o "$RUNNER_TEMP/lab-pilot.py"
+          python "$RUNNER_TEMP/lab-pilot.py" dispatch
