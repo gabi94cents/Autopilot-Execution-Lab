@@ -1,0 +1,36 @@
+name: USEFUL-DOC-AUDIT-01 — Request Android Approval
+
+on:
+  workflow_dispatch:
+    inputs:
+      mission_id:
+        description: 'Mission ID (must equal USEFUL-DOC-AUDIT-01)'
+        required: true
+        type: string
+      mandate_sha256:
+        description: 'Canonical SHA-256 of sealed mandate'
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  dispatch-for-android-approval:
+    if: github.ref == 'refs/heads/mobile-simple-v1' && github.actor_id == '328353781' && github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Dispatch USEFUL-DOC-AUDIT-01 via github-actions[bot] for Android review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "${{ inputs.mission_id }}" = "USEFUL-DOC-AUDIT-01"
+          gh workflow run useful-doc-audit-01.yml \
+            --repo "${{ github.repository }}" \
+            --ref mobile-simple-v1 \
+            -f "mission_id=${{ inputs.mission_id }}" \
+            -f "mandate_sha256=${{ inputs.mandate_sha256 }}"

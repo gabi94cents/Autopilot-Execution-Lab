@@ -1,0 +1,98 @@
+name: USEFUL-DOC-AUDIT-01 (OpenCode FREE_ONLY)
+
+on:
+  workflow_dispatch:
+    inputs:
+      mission_id:
+        description: 'Mission ID (must equal USEFUL-DOC-AUDIT-01)'
+        required: true
+        type: string
+      mandate_sha256:
+        description: 'Canonical SHA-256 of sealed mandate'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: useful-doc-audit-01-single-run
+  cancel-in-progress: false
+
+jobs:
+  opencode-doc-audit:
+    if: github.ref == 'refs/heads/mobile-simple-v1' && github.run_attempt == '1'
+    environment: mobile-approval-simple-lab
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      OPENAI_API_KEY: ""
+      ANTHROPIC_API_KEY: ""
+      GEMINI_API_KEY: ""
+      GOOGLE_API_KEY: ""
+      OPENROUTER_API_KEY: ""
+      OPENCODE_API_KEY: ""
+      AZURE_OPENAI_API_KEY: ""
+    steps:
+      - name: Checkout public lab repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Verify mandate inputs and fixture integrity
+        run: |
+          set -euo pipefail
+          test "${{ inputs.mission_id }}" = "USEFUL-DOC-AUDIT-01"
+          test -f "missions/useful_doc_audit_01/TARGET_R3_FIXTURE.json"
+          ACTUAL_FX=$(sha256sum "missions/useful_doc_audit_01/TARGET_R3_FIXTURE.json" | awk '{print $1}')
+          test "$ACTUAL_FX" = "c2cc0e43c16d84a388e9c1dfbbd38b4515cbfc1cffe6fdb3802259dcb944ae75"
+          echo "FIXTURE_SHA256=$ACTUAL_FX"
+          echo "MANDATE_SHA256=${{ inputs.mandate_sha256 }}"
+
+      - name: Technical confinement & zero-credential verification
+        run: |
+          set -euo pipefail
+          for k in OPENAI_API_KEY ANTHROPIC_API_KEY GEMINI_API_KEY GOOGLE_API_KEY OPENROUTER_API_KEY OPENCODE_API_KEY AZURE_OPENAI_API_KEY; do
+            if [ -n "${!k:-}" ]; then
+              echo "FORBIDDEN_ENV_KEY=$k"
+              exit 1
+            fi
+          done
+          test ! -f "$HOME/.local/share/opencode/auth.json"
+          test ! -f "$HOME/.config/opencode/auth.json"
+          echo "RUNNER_ZERO_CREDENTIALS_AND_ZERO_OAUTH_VERIFIED=true"
+
+      - name: Configure OpenCode FREE_ONLY and verify free model
+        run: |
+          set -euo pipefail
+          npm install -g opencode-ai@2.2.6
+          mkdir -p "$HOME/.config/opencode"
+          cat > "$HOME/.config/opencode/opencode.json" <<'EOF'
+          {
+            "$schema": "https://opencode.ai/config.json",
+            "model": "opencode/deepseek-v4.1-flash-free",
+            "enabled_providers": ["opencode"],
+            "disabled_providers": ["openai", "anthropic", "google", "azure", "bedrock", "vertex", "openrouter"]
+          }
+          EOF
+          opencode models | grep -Fx "opencode/deepseek-v4.1-flash-free"
+
+      - name: Run OpenCode FREE_ONLY on non-sensitive R3 fixture
+        run: |
+          set -euo pipefail
+          PROMPT="Lis uniquement missions/useful_doc_audit_01/TARGET_R3_FIXTURE.json et produis un JSON strict {missionId, status, findings, recommendations} sans modifier aucun fichier."
+          opencode run --model opencode/deepseek-v4.1-flash-free "$PROMPT" | tee audit_output.txt
+
+      - name: Independent deterministic output check
+        run: |
+          set -euo pipefail
+          test -s audit_output.txt
+          git status --porcelain > git_dirty.txt
+          test ! -s git_dirty.txt
+          sha256sum audit_output.txt
+
+      - name: Upload audit evidence artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540b0f728585a2c5067742e3 # v4.6.2
+        with:
+          name: useful-doc-audit-01-evidence
+          path: |
+            audit_output.txt
+          retention-days: 14
