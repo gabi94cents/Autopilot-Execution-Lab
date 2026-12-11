@@ -1,0 +1,103 @@
+name: PREFLIGHT USEFUL-DOC-AUDIT-01 (Zero AI)
+
+on:
+  workflow_dispatch:
+    inputs:
+      mission_id:
+        description: 'Mission ID (must equal USEFUL-DOC-AUDIT-01)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  preflight-zero-ai:
+    if: github.ref == 'refs/heads/main' && github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      OPENAI_API_KEY: ""
+      ANTHROPIC_API_KEY: ""
+      GEMINI_API_KEY: ""
+      GOOGLE_API_KEY: ""
+      OPENROUTER_API_KEY: ""
+      OPENCODE_API_KEY: ""
+      AZURE_OPENAI_API_KEY: ""
+    steps:
+      - name: Checkout branch ref (SHA-256 repo safe)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+
+      - name: Pin and verify exact commit SHA
+        run: |
+          set -euo pipefail
+          git checkout --detach "${{ github.sha }}"
+          ACTUAL_HEAD=$(git rev-parse HEAD)
+          test "$ACTUAL_HEAD" = "${{ github.sha }}"
+          echo "PINNED_COMMIT_SHA=$ACTUAL_HEAD"
+
+      - name: Verify mandate inputs and fixture SHA-256
+        run: |
+          set -euo pipefail
+          test "${{ inputs.mission_id }}" = "USEFUL-DOC-AUDIT-01"
+          test -f "missions/useful_doc_audit_01/TARGET_R3_FIXTURE.json"
+          ACTUAL_FX=$(sha256sum "missions/useful_doc_audit_01/TARGET_R3_FIXTURE.json" | awk '{print $1}')
+          test "$ACTUAL_FX" = "c2cc0e43c16d84a388e9c1dfbbd38b4515cbfc1cffe6fdb3802259dcb944ae75"
+          echo "FIXTURE_SHA256=$ACTUAL_FX"
+
+      - name: Technical confinement & zero-credential verification
+        run: |
+          set -euo pipefail
+          for k in OPENAI_API_KEY ANTHROPIC_API_KEY GEMINI_API_KEY GOOGLE_API_KEY OPENROUTER_API_KEY OPENCODE_API_KEY AZURE_OPENAI_API_KEY; do
+            if [ -n "${!k:-}" ]; then
+              echo "FORBIDDEN_ENV_KEY=$k"
+              exit 1
+            fi
+          done
+          test ! -f "$HOME/.local/share/opencode/auth.json"
+          test ! -f "$HOME/.config/opencode/auth.json"
+          echo "RUNNER_ZERO_CREDENTIALS_AND_ZERO_OAUTH_VERIFIED=true"
+
+      - name: Install OpenCode 2.2.6 & verify FREE_ONLY model (0 AI inference)
+        run: |
+          set -euo pipefail
+          npm install -g opencode-ai@2.2.6
+          mkdir -p "$HOME/.config/opencode"
+          cat > "$HOME/.config/opencode/opencode.json" <<'EOF'
+          {
+            "$schema": "https://opencode.ai/config.json",
+            "model": "opencode/deepseek-v4.1-flash-free",
+            "enabled_providers": ["opencode"],
+            "disabled_providers": ["openai", "anthropic", "google", "azure", "bedrock", "vertex", "openrouter"]
+          }
+          EOF
+          opencode --version
+          opencode models | grep -Fx "opencode/deepseek-v4.1-flash-free"
+
+      - name: Deterministic check on explicitly fictitious test output (0 AI)
+        run: |
+          set -euo pipefail
+          cat > preflight_fictitious_output.json <<'EOF'
+          {
+            "missionId": "USEFUL-DOC-AUDIT-01",
+            "status": "PREFLIGHT_FICTITIOUS_OUTPUT_ZERO_AI",
+            "aiCalls": 0,
+            "findings": ["Fictitious deterministic preflight check"],
+            "recommendations": ["Proceed only after GO_FULL_REMOTE_PREFLIGHT and Gabriel Android approval"]
+          }
+          EOF
+          node -e "const d=JSON.parse(require('fs').readFileSync('preflight_fictitious_output.json','utf8')); if(d.missionId!=='USEFUL-DOC-AUDIT-01'||d.aiCalls!==0) process.exit(1);"
+          git status --porcelain > git_dirty.txt
+          test ! -s git_dirty.txt
+          sha256sum preflight_fictitious_output.json
+
+      - name: Upload preflight evidence artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: preflight-useful-doc-audit-01-evidence
+          path: |
+            preflight_fictitious_output.json
+          retention-days: 14
