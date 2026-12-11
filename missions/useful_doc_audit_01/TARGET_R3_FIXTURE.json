@@ -1,0 +1,26 @@
+{
+  "schema": "forgeai-agent-report-v1",
+  "projectId": "AUTOPILOT-EXECUTION-LAB",
+  "projectName": "Autopilot-Execution-Lab",
+  "missionId": "FIXTURE-DOC-AUDIT-INPUT-01",
+  "isFixture": true,
+  "dataClassification": "PUBLIC_AND_FICTITIOUS_ONLY",
+  "date": "2026-12-11T00:00:00Z",
+  "status": "COMPLETE",
+  "verdict": "PASS",
+  "summary": "Rapport documentaire fictif non sensible destiné à la première analyse IA utile (USEFUL-DOC-AUDIT-01).",
+  "testMetrics": {
+    "pass": 5,
+    "fail": 0,
+    "skip": 0,
+    "notRun": 0
+  },
+  "openQuestions": [
+    "Vérifier la cohérence entre les métriques déclarées (5 PASS) et les garde-fous financiers (0 EUR).",
+    "Lister 3 recommandations documentaires non sensibles sans modifier le code actif."
+  ],
+  "financialState": {
+    "maxAdditionalBudgetEur": 0,
+    "activeProjectsTouched": false
+  }
+}

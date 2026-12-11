@@ -16,7 +16,7 @@ permissions: {}
 
 jobs:
   dispatch-for-android-approval:
-    if: github.ref == 'refs/heads/mobile-simple-v1' && github.actor_id == '328353781' && github.run_attempt == '1'
+    if: github.ref == 'refs/heads/main' && github.actor_id == '328353781' && github.run_attempt == '1'
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
@@ -31,6 +31,6 @@ jobs:
           test "${{ inputs.mission_id }}" = "USEFUL-DOC-AUDIT-01"
           gh workflow run useful-doc-audit-01.yml \
             --repo "${{ github.repository }}" \
-            --ref mobile-simple-v1 \
+            --ref main \
             -f "mission_id=${{ inputs.mission_id }}" \
             -f "mandate_sha256=${{ inputs.mandate_sha256 }}"

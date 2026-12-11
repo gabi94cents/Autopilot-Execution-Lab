@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   opencode-doc-audit:
-    if: github.ref == 'refs/heads/mobile-simple-v1' && github.run_attempt == '1'
+    if: github.ref == 'refs/heads/main' && github.run_attempt == '1'
     environment: mobile-approval-simple-lab
     runs-on: ubuntu-latest
     timeout-minutes: 3
