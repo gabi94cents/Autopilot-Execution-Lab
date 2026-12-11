@@ -90,7 +90,7 @@ jobs:
           sha256sum audit_output.txt
 
       - name: Upload audit evidence artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540b0f728585a2c5067742e3 # v4.6.2
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: useful-doc-audit-01-evidence
           path: |
