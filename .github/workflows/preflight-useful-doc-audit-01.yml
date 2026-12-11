@@ -25,16 +25,13 @@ jobs:
       OPENCODE_API_KEY: ""
       AZURE_OPENAI_API_KEY: ""
     steps:
-      - name: Checkout branch ref (SHA-256 repo safe)
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          ref: ${{ github.ref_name }}
-          fetch-depth: 0
-
-      - name: Pin and verify exact commit SHA
+      - name: Checkout exact commit (SHA-256 git object format)
         run: |
           set -euo pipefail
-          git checkout --detach "${{ github.sha }}"
+          git init --object-format=sha256 .
+          git remote add origin "https://github.com/${{ github.repository }}.git"
+          git fetch --depth=1 origin "${{ github.sha }}"
+          git checkout --detach FETCH_HEAD
           ACTUAL_HEAD=$(git rev-parse HEAD)
           test "$ACTUAL_HEAD" = "${{ github.sha }}"
           echo "PINNED_COMMIT_SHA=$ACTUAL_HEAD"
