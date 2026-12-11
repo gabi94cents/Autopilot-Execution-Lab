@@ -61,7 +61,7 @@ jobs:
       - name: Install OpenCode 2.2.6 & verify FREE_ONLY model (0 AI inference)
         run: |
           set -euo pipefail
-          npm install -g opencode-ai@2.2.6
+          npm install -g @opencode/cli@2.2.6
           mkdir -p "$HOME/.config/opencode"
           cat > "$HOME/.config/opencode/opencode.json" <<'EOF'
           {
